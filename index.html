@@ -290,7 +290,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   }
   async function sync() {
     const code = read(K.code, '');
-    if (!code) { askCode(); return; }
+    // sans code tant que le script ne l’exige pas
     if (busy) { again = true; return; }
     busy = true;
     const sent = queue.slice(0, 200);
