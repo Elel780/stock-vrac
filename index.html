@@ -118,6 +118,8 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
 .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cam::after { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: #ff4d3d; }
 .cam.paused::after { background: #52c48f; }
+input[type=date] { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; width: 100%; }
+.dayhead { font-family: var(--font-head); font-weight: 700; padding: 14px 2px 6px; }
 @media (prefers-reduced-motion: no-preference) { .card { transition: border-color .15s; } }
 </style>
 
@@ -127,6 +129,7 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
     <h1>Stock vrac Noël</h1>
     <span class="sync" id="sync">Connexion…</span>
   </div>
+  <div class="code" id="today"></div>
   <div class="banner warn" id="ro" hidden>Vous pouvez consulter le stock mais pas le modifier. Demandez le droit Contributeur au propriétaire de la page.</div>
 
   <!-- Onglet Scan -->
@@ -197,6 +200,13 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
 
   <!-- Onglet Historique -->
   <section id="tab-hist" class="tab" style="display:none;flex-direction:column;gap:14px">
+    <div class="card" id="close-card">
+      <h2>Fin de journée</h2>
+      <label class="f">Journée<input type="date" id="day"></label>
+      <div id="day-sum"></div>
+      <div class="status" id="day-state" role="status"></div>
+      <button type="button" class="primary" id="btn-close">Valider la journée</button>
+    </div>
     <div class="card"><div class="list" id="hist-list"></div></div>
     <button type="button" id="btn-exp-hist" hidden>Exporter l’historique (CSV)</button>
   </section>
@@ -252,7 +262,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   const K = { data: 'stockvrac.partage.v1', queue: 'stockvrac.attente.v1', code: 'stockvrac.code' };
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  let data = read(K.data, { products: {}, moves: {} }), queue = read(K.queue, []), busy = false, again = false, ok = false;
+  let data = read(K.data, { products: {}, moves: {}, days: {} }), queue = read(K.queue, []), busy = false, again = false, ok = false;
   const subs = [], meta = { fromCache: false, hasPendingWrites: false };
   function pid(code) {
     let a = 5381, b = 52711;
@@ -269,8 +279,9 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   // applique une opération à la copie locale
   function local(op) {
     if (op.t === 'produit') { const p = Object.assign({}, op.p); if (p.price == null) delete p.price; data.products[pid(p.code)] = p; }
-    else if (op.t === 'mouvement') { const m = op.m; data.moves[m.id] = { pid: pid(m.code), qty: m.qty, ts: m.ts, pay: m.pay || '' }; }
+    else if (op.t === 'mouvement') { const m = op.m; data.moves[m.id] = { pid: pid(m.code), qty: m.qty, ts: m.ts, pay: m.pay || '', price: m.price }; }
     else if (op.t === 'annulation') delete data.moves[op.id];
+    else if (op.t === 'cloture') (data.days = data.days || {})[op.jour] = op.at || '';
   }
   function push(op) { queue.push(op); write(K.queue, queue); local(op); write(K.data, data); notify(); sync(); }
   function askCode(msg) {
@@ -304,9 +315,10 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
         throw new Error(r.error);
       }
       queue = queue.slice(sent.length); write(K.queue, queue);
-      data = { products: {}, moves: {} };
+      data = { products: {}, moves: {}, days: {} };
       for (const p of r.products) local({ t: 'produit', p });
       for (const m of r.moves) local({ t: 'mouvement', m });
+      for (const d of r.days || []) local({ t: 'cloture', jour: d.jour, at: d.at });
       queue.forEach(local); // saisies faites pendant l'envoi
       write(K.data, data); ok = true; notify();
       if (queue.length) again = true;
@@ -338,6 +350,10 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
     document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 2000);
   } };
   window.claude = { use: async (n) => (n === 'db' ? db : n === 'user' ? { can: async () => true } : n === 'downloads' ? downloads : null) };
+  window.stockShared = {
+    close: (jour) => push({ t: 'cloture', jour }),
+    day: (jour) => ({ waiting: queue.some((o) => o.t === 'cloture' && o.jour === jour), at: (data.days || {})[jour] })
+  };
   setInterval(() => { if (!document.hidden) sync(); }, 20000);
   window.addEventListener('online', sync);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
@@ -740,20 +756,65 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   $('#search').addEventListener('input', renderStock);
 
   /* ---------- Historique ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  const dayName = (ts) => new Date(ts).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const clock = (ts) => new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  let closeArmed = false, todayShown = '';
+  function renderDay() {
+    const now = Date.now(), today = dayKey(now);
+    $('#today').textContent = 'Nous sommes le ' + dayName(now);
+    if (!$('#day').value || $('#day').value === todayShown) $('#day').value = today;
+    todayShown = today;
+    $('#close-card').hidden = !window.stockShared;
+    $('#close-card').style.display = window.stockShared ? 'flex' : 'none';
+    if (!window.stockShared) return;
+    const jour = $('#day').value;
+    let cb = 0, esp = 0, other = 0, count = 0;
+    for (const m of state.moves) {
+      if (m.qty >= 0 || dayKey(m.ts) !== jour) continue;
+      const p = state.products.get(m.pid);
+      const price = typeof m.price === 'number' ? m.price : hasPrice(p) ? p.price : 0;
+      const amount = -m.qty * price;
+      count -= m.qty;
+      if (m.pay === 'CB') cb += amount; else if (m.pay === 'ESP') esp += amount; else other += amount;
+    }
+    const line = (a, b) => h('div', { class: 'stock-line' }, h('span', { class: 'code' }, a), h('span', { class: 'num' }, b));
+    $('#day-sum').replaceChildren(line('Articles vendus', fmt(count)), line('CB', euro(cb)), line('Espèces', euro(esp)),
+      ...(other ? [line('Paiement non précisé', euro(other))] : []), line('Total', euro(cb + esp + other)));
+    const info = window.stockShared.day(jour);
+    $('#day-state').textContent = info.waiting ? 'Validation en attente d’envoi…'
+      : info.at !== undefined ? 'Journée validée le ' + info.at + '. Après une correction, validez de nouveau.' : 'Journée non validée.';
+    if (!closeArmed) $('#btn-close').textContent = info.at !== undefined ? 'Valider de nouveau' : 'Valider la journée';
+  }
+  $('#day').addEventListener('change', () => { closeArmed = false; renderDay(); });
+  $('#btn-close').addEventListener('click', () => {
+    if (!window.stockShared || !$('#day').value) return;
+    if (!closeArmed) { closeArmed = true; $('#btn-close').textContent = 'Confirmer la validation'; return; }
+    closeArmed = false;
+    window.stockShared.close($('#day').value);
+    renderDay();
+    toast('Validation de la journée envoyée');
+  });
+  setInterval(renderDay, 5000);
   function renderHist() {
+    renderDay();
     const list = $('#hist-list');
     const mv = state.moves.slice().sort((a, b) => b.ts - a.ts).slice(0, 150);
     if (!mv.length) { list.replaceChildren(h('div', { class: 'empty' }, 'Aucun mouvement enregistré.')); return; }
-    list.replaceChildren(...mv.map((m) => {
+    let last = '';
+    list.replaceChildren(...mv.flatMap((m) => {
       const p = state.products.get(m.pid);
-      return h('div', { class: 'item' },
+      const head = dayKey(m.ts) === last ? [] : [h('div', { class: 'dayhead' }, dayName(m.ts))];
+      last = dayKey(m.ts);
+      return [...head, h('div', { class: 'item' },
         h('div', { class: 't' }, p ? p.name : 'Produit supprimé'),
         h('div', { class: 'v ' + (m.qty < 0 ? 'neg' : 'pos') }, (m.qty < 0 ? '− ' : '+ ') + fmt(Math.abs(m.qty)) + ' ' + (p ? p.unit || '' : '')),
-        h('div', { class: 's' }, when(m.ts) + (m.pay ? ' · ' + (m.pay === 'ESP' ? 'Espèces' : m.pay) : '')),
+        h('div', { class: 's' }, 'à ' + clock(m.ts) + (m.pay ? ' · ' + (m.pay === 'ESP' ? 'Espèces' : m.pay) : '')),
         h('div', { class: 'acts', style: 'justify-content:flex-end' },
           state.canWrite ? h('button', { type: 'button', class: 'ghost', onclick: async () => {
             try { await db.doc('moves/' + m.id).delete(); toast('Mouvement supprimé'); } catch (e) { toast('Suppression impossible'); }
-          } }, 'Annuler ce mouvement') : null));
+          } }, 'Annuler ce mouvement') : null))];
     }));
   }
 
