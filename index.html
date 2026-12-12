@@ -154,7 +154,8 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
       <div id="known">
         <div class="pname" id="p-name"></div>
         <div class="code" id="p-code"></div>
-        <div class="stock-line" style="margin-top:8px"><span class="code">Stock actuel</span><span class="num" id="p-stock"></span></div>
+        <div class="stock-line" style="margin-top:8px"><span class="code">Prix unitaire</span><span class="num" id="p-price"></span></div>
+        <div class="stock-line"><span class="code">Stock actuel</span><span class="num" id="p-stock"></span></div>
       </div>
       <div id="newp" hidden style="display:none;flex-direction:column;gap:10px">
         <div class="banner">Produit inconnu. Nommez-le, il sera ajouté au stock de cet appareil.</div>
@@ -163,6 +164,7 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
         <label class="f">Unité
           <select id="n-unit"><option>pièce</option><option>kg</option><option>g</option><option>L</option><option>sachet</option><option>bocal</option></select>
         </label>
+        <label class="f">Prix de vente (€)<input type="text" id="n-price" inputmode="decimal" autocomplete="off"></label>
       </div>
       <label class="f" for="qty" id="qty-label">Quantité vendue</label>
       <div class="qty-row">
@@ -171,6 +173,7 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
         <button type="button" id="q-plus" aria-label="Plus un">+</button>
       </div>
       <div class="chips" id="chips"></div>
+      <div class="stock-line" id="total-line" hidden><span class="code">Total à encaisser</span><span class="num" id="p-total" style="font-size:1.5rem"></span></div>
       <div class="row">
         <button type="button" class="ghost" id="btn-cancel">Annuler</button>
         <button type="button" class="primary grow" id="btn-ok">Valider la sortie</button>
@@ -209,6 +212,7 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
     <div class="code" id="e-code"></div>
     <label class="f">Nom<input type="text" id="e-name" autocomplete="off"></label>
     <label class="f">Unité<input type="text" id="e-unit" autocomplete="off"></label>
+    <label class="f">Prix de vente (€)<input type="text" id="e-price" inputmode="decimal" autocomplete="off"></label>
     <div class="status err" id="e-msg"></div>
     <div class="row wrap">
       <button type="button" class="danger" id="e-del">Supprimer</button>
@@ -222,8 +226,8 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
 <dialog id="dlg-import">
   <form method="dialog" id="import-form">
     <h2>Importer un catalogue</h2>
-    <div class="code">Collez une ligne par produit : code, nom, unité, stock de départ. Séparateur point-virgule ou tabulation (copie depuis Excel). Le code est le numéro écrit sous le code-barres (ou le contenu du QR code). Depuis Excel, mettez la colonne code au format Texte.</div>
-    <textarea id="i-text" placeholder="3760001;Lentilles vertes;kg;12&#10;3760002;Amandes;kg;6" spellcheck="false"></textarea>
+    <div class="code">Collez une ligne par produit : code, nom, unité, stock de départ, prix. Séparateur point-virgule ou tabulation (copie depuis Excel). Le code est le numéro écrit sous le code-barres (ou le contenu du QR code). Depuis Excel, mettez la colonne code au format Texte.</div>
+    <textarea id="i-text" placeholder="3760001;Lentilles vertes;kg;12;4,50&#10;3760002;Amandes;kg;6;14" spellcheck="false"></textarea>
     <div class="status" id="i-msg"></div>
     <div class="row wrap">
       <span class="grow"></span>
@@ -310,6 +314,44 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
     for (let i = 0; i < code.length; i++) { const k = code.charCodeAt(i); a = (a * 33) ^ k; b = (b * 31) ^ k; }
     return 'p' + (a >>> 0).toString(36) + (b >>> 0).toString(36) + code.length.toString(36);
   }
+  const CATALOGUE = [
+    ["3760077186188", "Assortiment de chocolats duo pralinés bio 141 g", 16.5],
+    ["3760077186171", "Assortiment de chocolats carrés gourmets bio 113 g", 14.5],
+    ["3760077186447", "Palet cœur praliné chocolat noir 140 g", 13.7],
+    ["3760077186546", "Palet cœur lacté chocolat lait 140 g", 13.7],
+    ["3999900005864", "Sirop L'Alchimiste 25 cl", 13.5],
+    ["3335440210618", "Pain d'épices de Noël 270 g", 8.5],
+    ["3469672509674", "Confiture gourmandise de Noël pomme fruits secs 250 g", 4.9],
+    ["3449611170950", "Biscuits petits cœurs 95 g", 3.5],
+    ["3449612865008", "Assortiment festif 500 g", 15.5],
+    ["3999900005895", "Cookie Pierre et Tim sachet", 2.2],
+    ["3999900003174", "Mendiant Bonange", 6.4],
+    ["3999900002047", "Chocolat au lait Bonange 80 g", 6.8],
+    ["3999900002030", "Chocolat noir Bonange 80 g", 6.1],
+    ["3760274800474", "Crayon à tailler ail noir", 12.2],
+    ["3760274800726", "Crayon à tailler balsamique framboise bio", 12.2],
+    ["3760274800023", "Crayon à tailler cèpes bio", 12.2],
+    ["3760274800092", "Crayon à tailler piment d'Espelette bio", 12.2],
+    ["3760274800030", "Crayon à tailler basilic bio", 12.2],
+    ["3561770400058", "Caramel tendre bio au beurre salé 40 g", 2.9],
+    ["3561770400225", "Caramel bio aux noisettes 40 g", 2.9],
+    ["3561770400089", "Caramel bio au pain d'épices 40 g", 2.9],
+    ["3561770400119", "Tablette de nougat aux éclats de caramel 80 g", 8.4],
+    ["TRUFFE", "Truffe (sans code-barres)", 15]
+  ];
+  const euro = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+  const hasPrice = (p) => !!p && typeof p.price === 'number';
+  async function seedCatalogue() {
+    const KEY = 'stockvrac.catalogue', VERSION = '1';
+    try { if (localStorage.getItem(KEY) === VERSION) return; } catch (e) { /* stockage indisponible */ }
+    for (const [code, name, price] of CATALOGUE) {
+      const ref = db.doc('products/' + pid(code));
+      const snap = await ref.get();
+      if (!snap.exists) await ref.set({ code, name, unit: 'pièce', price });
+      else if (!hasPrice(snap.data())) await ref.update({ price });
+    }
+    try { localStorage.setItem(KEY, VERSION); } catch (e) { /* idem */ }
+  }
   function stockMap() {
     const m = new Map();
     for (const mv of state.moves) m.set(mv.pid, (m.get(mv.pid) || 0) + mv.qty);
@@ -334,6 +376,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
     $('#m-out').setAttribute('aria-pressed', m === 'out');
     $('#m-in').setAttribute('aria-pressed', m === 'in');
     $('#qty-label').textContent = m === 'out' ? 'Quantité vendue' : 'Quantité reçue';
+    if (state.cur) renderTotal();
     const ok = $('#btn-ok');
     ok.textContent = m === 'out' ? 'Valider la sortie' : 'Valider l’entrée';
     ok.className = m === 'out' ? 'danger grow' : 'primary grow';
@@ -389,7 +432,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   const video = $('#video'), cam = $('#cam');
   const AGAIN_MS = 1500; // le même code doit sortir du champ aussi longtemps avant d'être relu
   let stream = null, timer = null, session = 0, audio = null;
-  let lastCode = null, lastSeen = 0, pending = null, pendingAt = 0;
+  let lastCode = null, lastSeen = 0, pending = null, pendingAt = 0, hits = 0;
   function beep() {
     if (!audio) return;
     const o = audio.createOscillator(), g = audio.createGain();
@@ -444,9 +487,9 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   function onRead(code) {
     const now = Date.now();
     // deux lectures identiques de suite, pour écarter les erreurs
-    const sure = code === pending && now - pendingAt < 600;
+    hits = code === pending && now - pendingAt < 600 ? hits + 1 : 1;
     pending = code; pendingAt = now;
-    if (!sure) return;
+    if (hits < (state.products.has(pid(code)) ? 2 : 5)) return;
     const same = code === lastCode && now - lastSeen < AGAIN_MS;
     if (code === lastCode) lastSeen = now;
     if (same || state.cur) return;
@@ -483,11 +526,22 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
     $('#code').value = '';
     $('#qty').value = '1';
     $('#n-name').value = '';
+    $('#n-price').value = '';
     $('#prod-card').hidden = false;
     renderScanCard();
     $('#prod-card').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     if (!state.products.has(state.cur.id) && state.loaded.p) $('#n-name').focus();
   }
+  function renderTotal() {
+    const p = state.cur && state.products.get(state.cur.id);
+    const price = hasPrice(p) ? p.price : parseQty($('#n-price').value);
+    const q = parseQty($('#qty').value);
+    const show = state.mode === 'out' && price >= 0 && q > 0;
+    $('#total-line').hidden = !show; $('#total-line').style.display = show ? 'flex' : 'none';
+    if (show) $('#p-total').textContent = euro(price * q);
+  }
+  $('#qty').addEventListener('input', renderTotal);
+  $('#n-price').addEventListener('input', renderTotal);
   function renderScanCard() {
     const c = state.cur;
     if (!c) { $('#prod-card').hidden = true; return; }
@@ -499,18 +553,20 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
       $('#p-code').textContent = p.code;
       const st = stockMap().get(c.id) || 0;
       $('#p-stock').textContent = fmt(st) + ' ' + (p.unit || '');
+      $('#p-price').textContent = hasPrice(p) ? euro(p.price) : '—';
     } else {
       known.hidden = true; newp.hidden = false; newp.style.display = 'flex';
       $('#n-code').textContent = c.code;
     }
     renderChips(p ? p.unit : $('#n-unit').value);
+    renderTotal();
   }
   function renderChips() {
     const box = $('#chips');
-    box.replaceChildren(...[1, 2, 5, 10].map((n) => h('button', { type: 'button', onclick: () => { $('#qty').value = String(n); } }, String(n))));
+    box.replaceChildren(...[1, 2, 5, 10].map((n) => h('button', { type: 'button', onclick: () => { $('#qty').value = String(n); renderTotal(); } }, String(n))));
   }
-  $('#q-minus').addEventListener('click', () => { const q = parseQty($('#qty').value); $('#qty').value = fmt(Math.max(0, (isNaN(q) ? 1 : q) - 1)); });
-  $('#q-plus').addEventListener('click', () => { const q = parseQty($('#qty').value); $('#qty').value = fmt((isNaN(q) ? 0 : q) + 1); });
+  $('#q-minus').addEventListener('click', () => { const q = parseQty($('#qty').value); $('#qty').value = fmt(Math.max(0, (isNaN(q) ? 1 : q) - 1)); renderTotal(); });
+  $('#q-plus').addEventListener('click', () => { const q = parseQty($('#qty').value); $('#qty').value = fmt((isNaN(q) ? 0 : q) + 1); renderTotal(); });
   $('#btn-cancel').addEventListener('click', () => { state.cur = null; renderScanCard(); backToCamera(); });
 
   $('#btn-ok').addEventListener('click', async () => {
@@ -526,6 +582,8 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
         const name = $('#n-name').value.trim();
         if (!name) { toast('Donnez un nom au produit'); $('#n-name').focus(); return; }
         p = { code, name, unit: $('#n-unit').value };
+        const price = parseQty($('#n-price').value);
+        if (price >= 0) p.price = price;
         await db.doc('products/' + id).set(p);
       }
       const before = stockMap().get(id) || 0;
@@ -533,7 +591,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
       const ref = db.collection('moves').doc();
       await ref.set({ pid: id, qty: delta, ts: Date.now() });
       lastMoveId = ref.id;
-      toast((delta < 0 ? '− ' : '+ ') + fmt(Math.abs(delta)) + ' ' + (p.unit || '') + ' · ' + p.name + ' · stock ' + fmt(before + delta), ref.id);
+      toast((delta < 0 ? '− ' : '+ ') + fmt(Math.abs(delta)) + ' ' + (p.unit || '') + ' · ' + p.name + (delta < 0 && hasPrice(p) ? ' · ' + euro(p.price * q) : '') + ' · stock ' + fmt(before + delta), ref.id);
       state.cur = null; renderScanCard(); backToCamera();
       if (!matchMedia('(pointer: coarse)').matches) $('#code').focus();
     } catch (err) {
@@ -560,7 +618,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
       return h('div', { class: 'item' },
         h('div', { class: 't' }, p.name, st < 0 ? h('span', { class: 'pill' }, 'stock négatif') : null),
         h('div', { class: 'v' + (st < 0 ? ' neg' : '') }, fmt(st) + ' ' + (p.unit || '')),
-        h('div', { class: 's' }, p.code),
+        h('div', { class: 's' }, (hasPrice(p) ? euro(p.price) + ' · ' : '') + p.code),
         h('div', { class: 'acts' },
           h('button', { type: 'button', onclick: () => { setTab('scan'); setCurrent(p.code); } }, 'Ajuster'),
           h('button', { type: 'button', class: 'ghost', onclick: () => openEdit(p.id) }, 'Modifier')));
@@ -592,6 +650,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
     editId = id; delArmed = false;
     $('#e-code').textContent = p.code;
     $('#e-name').value = p.name; $('#e-unit').value = p.unit || '';
+    $('#e-price').value = hasPrice(p) ? String(p.price).replace('.', ',') : '';
     $('#e-msg').textContent = ''; $('#e-del').textContent = 'Supprimer';
     $('#dlg-edit').showModal();
   }
@@ -599,7 +658,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   $('#edit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#e-name').value.trim(); if (!name || !editId) return;
-    try { await db.doc('products/' + editId).update({ name, unit: $('#e-unit').value.trim() }); $('#dlg-edit').close(); }
+    try { await db.doc('products/' + editId).update(Object.assign({ name, unit: $('#e-unit').value.trim() }, parseQty($('#e-price').value) >= 0 ? { price: parseQty($('#e-price').value) } : {})); $('#dlg-edit').close(); }
     catch (err) { $('#e-msg').textContent = 'Enregistrement impossible.'; }
   });
   $('#e-del').addEventListener('click', async () => {
@@ -628,7 +687,10 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
     try {
       for (const r of rows) {
         const id = pid(r[0]);
-        await db.doc('products/' + id).set({ code: r[0], name: r[1], unit: r[2] || 'pièce' });
+        const prod = { code: r[0], name: r[1], unit: r[2] || 'pièce' };
+        const price = parseQty(r[4] || ''), old = state.products.get(id);
+        if (price >= 0) prod.price = price; else if (hasPrice(old)) prod.price = old.price;
+        await db.doc('products/' + id).set(prod);
         const q = parseQty(r[3] || '');
         if (q > 0) await db.collection('moves').doc().set({ pid: id, qty: q, ts: Date.now() });
         n++; $('#i-msg').textContent = n + ' / ' + rows.length + ' produits importés…';
@@ -646,7 +708,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
   }
   $('#btn-exp-stock').addEventListener('click', () => {
     const sm = stockMap();
-    save('stock.csv', [['code', 'nom', 'unité', 'stock']].concat([...state.products.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')).map((p) => [p.code, p.name, p.unit || '', (Math.round((sm.get(p.id) || 0) * 1000) / 1000).toString().replace('.', ',')])));
+    save('stock.csv', [['code', 'nom', 'unité', 'stock', 'prix']].concat([...state.products.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')).map((p) => [p.code, p.name, p.unit || '', (Math.round((sm.get(p.id) || 0) * 1000) / 1000).toString().replace('.', ','), hasPrice(p) ? String(p.price).replace('.', ',') : ''])));
   });
   $('#btn-exp-hist').addEventListener('click', () => {
     save('mouvements.csv', [['date', 'code', 'nom', 'quantité', 'unité']].concat(state.moves.slice().sort((a, b) => a.ts - b.ts).map((m) => {
@@ -670,6 +732,7 @@ var zbarWasm=function(A){"use strict";function I(A,I,g,B){return new(g||(g=Promi
       const cw = user ? await user.can('data.write') : null;
       if (cw === false) { state.canWrite = false; $('#ro').hidden = false; $('#btn-ok').disabled = true; $('#btn-import').disabled = true; }
     } catch (e) { /* inconnu : on laisse les saisies actives */ }
+    if (window.__LOCAL) { try { await seedCatalogue(); } catch (e) { toast('Catalogue non chargé'); } }
     const slow = setTimeout(() => { $('#sync').textContent = 'Connexion lente, données peut-être incomplètes'; }, 10000);
     const ready = () => { if (state.loaded.p && state.loaded.m) { clearTimeout(slow); $('#sync').textContent = (window.__LOCAL ? 'Stock enregistré sur cet appareil · ' : 'Synchronisé · ') + state.products.size + ' produits'; } };
     const onErr = (e) => { clearTimeout(slow); $('#sync').textContent = 'Synchronisation interrompue (' + (e && e.code || 'erreur') + ')'; };
